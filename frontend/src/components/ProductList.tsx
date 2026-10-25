@@ -1,4 +1,3 @@
-
 import { useState, type FormEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -48,6 +47,15 @@ function ProductList() {
     setSearch(searchInput.trim())
   }
 
+  function handleSearchInputChange(value: string) {
+    setSearchInput(value)
+
+    if (value.trim() === '') {
+      setSearch('')
+      setOffset(0)
+    }
+  }
+
   function handleSortChange(value: ProductSort) {
     setSort(value)
     setOffset(0)
@@ -63,7 +71,9 @@ function ProductList() {
           id="product-search"
           type="search"
           value={searchInput}
-          onChange={(event) => setSearchInput(event.target.value)}
+          onChange={(event) =>
+            handleSearchInputChange(event.target.value)
+          }
           placeholder="Search by product name"
         />
         <button type="submit">Search</button>
