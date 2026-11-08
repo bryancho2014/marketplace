@@ -1,7 +1,7 @@
-
 import express from 'express'
 
 import { pool } from './db.js'
+import { metricsMiddleware, register } from './metrics.js'
 
 import authRouter from './routes/auth.js'
 import productsRouter from './routes/products.js'
@@ -13,6 +13,22 @@ const app = express()
 const PORT = Number(process.env.PORT) || 3001
 
 app.use(express.json())
+
+// Prometheus scrapes this endpoint.
+// Register it before the metrics middleware to avoid
+// counting Prometheus scrape requests as application traffic.
+app.get('/metrics', async (_req, res) => {
+  try {
+    res.setHeader('Content-Type', register.contentType)
+    res.end(await register.metrics())
+  } catch (error) {
+    console.error('Failed to generate metrics:', error)
+    res.status(500).send('Failed to generate metrics')
+  }
+})
+
+// Measure application HTTP requests.
+app.use(metricsMiddleware)
 
 app.use('/api/auth', authRouter)
 app.use('/api/products', productsRouter)
