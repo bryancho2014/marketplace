@@ -1,6 +1,13 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { loadStripe } from '@stripe/stripe-js'
+import {
+  Elements,
+  PaymentElement,
+  useElements,
+  useStripe,
+} from '@stripe/react-stripe-js'
 import { useAuth } from '../contexts/AuthContext'
 import {
   getCart,
@@ -12,13 +19,75 @@ import {
   type ShippingAddress,
 } from '../services/orderService'
 
+const publishableKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY as
+  | string
+  | undefined
+
 function formatPrice(price: number | string) {
   return `$${Number(price).toFixed(2)}`
+}
+
+interface PaymentCheckoutFormProps {
+  orderId: string
+  onPaid: () => Promise<void>
+}
+
+function PaymentCheckoutForm({ orderId, onPaid }: PaymentCheckoutFormProps) {
+  const stripe = useStripe()
+  const elements = useElements()
+  const [submitting, setSubmitting] = useState(false)
+  const [paymentError, setPaymentError] = useState('')
+
+  async function handlePaymentSubmit(
+    event: React.FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault()
+    if (!stripe || !elements) {
+      return
+    }
+
+    setSubmitting(true)
+    setPaymentError('')
+
+    const result = await stripe.confirmPayment({
+      elements,
+      redirect: 'if_required',
+    })
+
+    if (result.error) {
+      setPaymentError(result.error.message ?? 'Payment failed.')
+      setSubmitting(false)
+      return
+    }
+
+    await onPaid()
+    setSubmitting(false)
+  }
+
+  return (
+    <form onSubmit={handlePaymentSubmit}>
+      <h3>Pay for Order #{orderId}</h3>
+      <PaymentElement />
+      {paymentError && <p role="alert">{paymentError}</p>}
+      <button
+        type="submit"
+        disabled={!stripe || !elements || submitting}
+        style={{ marginTop: '0.75rem' }}
+      >
+        {submitting ? 'Confirming payment...' : 'Pay Now'}
+      </button>
+    </form>
+  )
 }
 
 function CartPage() {
   const { token } = useAuth()
   const queryClient = useQueryClient()
+
+  const stripePromise = useMemo(
+    () => (publishableKey ? loadStripe(publishableKey) : null),
+    [],
+  )
 
   const [recipient, setRecipient] = useState('')
   const [addressLine1, setAddressLine1] = useState('')
@@ -28,6 +97,10 @@ function CartPage() {
   const [postalCode, setPostalCode] = useState('')
   const [countryCode, setCountryCode] = useState('US')
   const [orderSuccess, setOrderSuccess] = useState('')
+  const [pendingPayment, setPendingPayment] = useState<{
+    orderId: string
+    clientSecret: string
+  } | null>(null)
 
   const {
     data: cart,
@@ -64,8 +137,15 @@ function CartPage() {
       createOrder(shippingAddress, token!),
     onSuccess: async (result) => {
       setOrderSuccess(
-        `Order placed successfully! Order ID: ${result.order.id}`,
+        `Order created! Order ID: ${result.order.id}`,
       )
+
+      if (result.payment_client_secret) {
+        setPendingPayment({
+          orderId: String(result.order.id),
+          clientSecret: result.payment_client_secret,
+        })
+      }
 
       setRecipient('')
       setAddressLine1('')
@@ -117,6 +197,7 @@ function CartPage() {
   function handlePlaceOrder(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setOrderSuccess('')
+    setPendingPayment(null)
 
     const shippingAddress: ShippingAddress = {
       shipping_recipient: recipient.trim(),
@@ -131,6 +212,19 @@ function CartPage() {
     orderMutation.mutate(shippingAddress)
   }
 
+  async function handlePaymentConfirmed() {
+    setOrderSuccess(
+      pendingPayment
+        ? `Payment confirmed for Order ID: ${pendingPayment.orderId}`
+        : 'Payment confirmed!',
+    )
+    setPendingPayment(null)
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['cart'] }),
+      queryClient.invalidateQueries({ queryKey: ['orders'] }),
+    ])
+  }
+
   return (
     <section>
       <h1>Shopping Cart</h1>
@@ -142,6 +236,24 @@ function CartPage() {
             <Link to="/orders">View your orders</Link>
           </p>
         </div>
+      )}
+
+      {pendingPayment && stripePromise && (
+        <Elements
+          stripe={stripePromise}
+          options={{ clientSecret: pendingPayment.clientSecret }}
+        >
+          <PaymentCheckoutForm
+            orderId={pendingPayment.orderId}
+            onPaid={handlePaymentConfirmed}
+          />
+        </Elements>
+      )}
+
+      {pendingPayment && !stripePromise && (
+        <p role="alert">
+          VITE_STRIPE_PUBLISHABLE_KEY is not configured.
+        </p>
       )}
 
       {cart.items.length === 0 ? (

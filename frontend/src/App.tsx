@@ -1,4 +1,3 @@
-
 import { Route, Routes } from 'react-router-dom'
 
 import Header from './components/Header'
@@ -9,6 +8,8 @@ import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
 import NewProductPage from './pages/NewProductPage'
 import OrdersPage from './pages/OrdersPage'
+import SellerOnboardingPage from './pages/SellerOnboardingPage'
+import SellerDashboardPage from './pages/SellerDashboardPage'
 
 function App() {
   return (
@@ -28,6 +29,14 @@ function App() {
           <Route
             path="/sell/products/new"
             element={<NewProductPage />}
+          />
+          <Route
+            path="/sell/onboarding"
+            element={<SellerOnboardingPage />}
+          />
+          <Route
+            path="/sell/dashboard"
+            element={<SellerDashboardPage />}
           />
           <Route path="/orders" element={<OrdersPage />} />
 

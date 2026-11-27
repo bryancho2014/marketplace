@@ -1,4 +1,3 @@
-
 import { Link, useNavigate } from 'react-router-dom'
 
 import { useAuth } from '../contexts/AuthContext'
@@ -32,6 +31,10 @@ function Header() {
         {user ? (
           <>
             <Link to="/sell/products/new">Sell a product</Link>
+            {' | '}
+            <Link to="/sell/onboarding">Seller onboarding</Link>
+            {' | '}
+            <Link to="/sell/dashboard">Seller dashboard</Link>
             {' | '}
             <Link to="/orders">My orders</Link>
           </>

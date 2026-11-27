@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express'
 import { pool } from '../db.js'
 import { requireAuth } from '../middleware/requireAuth.js'
+import { stripe } from '../services/stripe.js'
 
 const router = Router()
 
@@ -123,16 +124,17 @@ router.post(
       }
 
       const total = itemsResult.rows.reduce(
-        (sum, item) =>
-          sum + Number(item.price) * Number(item.quantity),
+        (sum, item) => sum + Number(item.price) * Number(item.quantity),
         0,
       )
+      const amountCents = Math.round(total * 100)
 
       const orderResult = await client.query(
         `
           INSERT INTO orders (
             user_id,
             status,
+            payment_status,
             total_amount,
             shipping_recipient,
             shipping_address_line1,
@@ -142,7 +144,7 @@ router.post(
             shipping_postal_code,
             shipping_country_code
           )
-          VALUES ($1, 'pending', $2, $3, $4, $5, $6, $7, $8, $9)
+          VALUES ($1, 'pending', 'requires_payment_method', $2, $3, $4, $5, $6, $7, $8, $9)
           RETURNING *
         `,
         [
@@ -159,6 +161,36 @@ router.post(
       )
 
       const order = orderResult.rows[0]
+
+      const paymentIntent = await stripe.paymentIntents.create(
+        {
+          amount: amountCents,
+          currency: 'usd',
+          automatic_payment_methods: {
+            enabled: true,
+          },
+          metadata: {
+            order_id: String(order.id),
+            user_id: userId,
+          },
+        },
+        {
+          idempotencyKey: `order_payment_intent_${order.id}`,
+        },
+      )
+
+      const updatedOrderResult = await client.query(
+        `
+          UPDATE orders
+          SET stripe_payment_intent_id = $1,
+              updated_at = NOW()
+          WHERE id = $2
+          RETURNING *
+        `,
+        [paymentIntent.id, order.id],
+      )
+
+      const savedOrder = updatedOrderResult.rows[0]
 
       for (const item of itemsResult.rows) {
         await client.query(
@@ -206,8 +238,8 @@ router.post(
 
       res.status(201).json({
         order: {
-          ...order,
-          total_amount: Number(order.total_amount),
+          ...savedOrder,
+          total_amount: Number(savedOrder.total_amount),
         },
         items: itemsResult.rows.map((item) => ({
           product_id: item.product_id,
@@ -216,6 +248,7 @@ router.post(
           quantity: Number(item.quantity),
           subtotal: Number(item.price) * Number(item.quantity),
         })),
+        payment_client_secret: paymentIntent.client_secret,
       })
     } catch (error) {
       await client?.query('ROLLBACK').catch(() => undefined)

@@ -7,10 +7,19 @@ import authRouter from './routes/auth.js'
 import productsRouter from './routes/products.js'
 import cartRouter from './routes/cart.js'
 import ordersRouter from './routes/orders.js'
+import connectRouter from './routes/connect.js'
+import webhooksRouter from './routes/webhooks.js'
 
 const app = express()
 
 const PORT = Number(process.env.PORT) || 3001
+
+// Register Stripe webhook route with raw body parser before express.json()
+app.use(
+  '/api/webhooks/stripe',
+  express.raw({ type: 'application/json' }),
+  webhooksRouter,
+)
 
 app.use(express.json())
 
@@ -34,6 +43,7 @@ app.use('/api/auth', authRouter)
 app.use('/api/products', productsRouter)
 app.use('/api/cart', cartRouter)
 app.use('/api/orders', ordersRouter)
+app.use('/api/connect', connectRouter)
 
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' })

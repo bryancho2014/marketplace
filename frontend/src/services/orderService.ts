@@ -20,6 +20,8 @@ export interface Order {
   id: string
   user_id: string
   status: string
+  payment_status?: string
+  stripe_payment_intent_id?: string | null
   total_amount: number
   shipping_recipient: string
   shipping_address_line1: string
@@ -33,9 +35,10 @@ export interface Order {
   items: OrderItem[]
 }
 
-interface CreateOrderResponse {
+export interface CreateOrderResponse {
   order: Omit<Order, 'items'>
   items: OrderItem[]
+  payment_client_secret?: string | null
 }
 
 async function orderRequest<T>(
@@ -54,10 +57,7 @@ async function orderRequest<T>(
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => null)
-
-    throw new Error(
-      errorData?.message ?? 'Order request failed',
-    )
+    throw new Error(errorData?.message ?? 'Order request failed')
   }
 
   return response.json() as Promise<T>
@@ -67,14 +67,10 @@ export function createOrder(
   shippingAddress: ShippingAddress,
   token: string,
 ): Promise<CreateOrderResponse> {
-  return orderRequest<CreateOrderResponse>(
-    '/api/orders',
-    token,
-    {
-      method: 'POST',
-      body: JSON.stringify(shippingAddress),
-    },
-  )
+  return orderRequest<CreateOrderResponse>('/api/orders', token, {
+    method: 'POST',
+    body: JSON.stringify(shippingAddress),
+  })
 }
 
 export function getOrders(token: string): Promise<Order[]> {
